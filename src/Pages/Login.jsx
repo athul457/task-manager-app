@@ -2,84 +2,149 @@ import axios from "axios";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bounce, ToastContainer, toast } from "react-toastify";
-// const SERVER_API = process.env.VITE_API_URL
-const SERVER_API = import.meta.env.VITE_API_URL;
+import "react-toastify/dist/ReactToastify.css";
+
+const SERVER_API = import.meta.env.VITE_API_URL || "";
 
 function Login() {
   const [username, setUname] = useState("");
   const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
-  const verifyUser = async () => {
+  const verifyUser = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!username || !password) {
+      toast.error("Please enter username and password", {
+        position: "top-center",
+        autoClose: 2500,
+        transition: Bounce,
+      });
+      return;
+    }
+
+    setLoading(true);
     try {
       const resp = await axios.post(`${SERVER_API}/api/user/signin`, {
         username: username,
         password: password,
       });
-      if (resp.data.admin) {
-        localStorage.setItem("token", resp.data.token);
-        localStorage.setItem("role", "admin");
-        navigate("/admin/home");
-      } else if (resp.data.status == "Active") {
-        localStorage.setItem("token", resp.data.token);
-        localStorage.setItem("uid", resp.data.userId);
-        localStorage.setItem("role", "user");
-        navigate("/user/home");
-      } else {
-        toast.error("Restricted!", {
+
+      const data = resp?.data ?? {};
+
+      // Extract token, admin flag, and status in a flexible way
+      const token = data.token || data.authToken || data?.user?.token;
+      const isAdminFlag = data.admin === true || data?.user?.admin === true;
+      const status = data.status || data?.user?.status;
+
+      if (!token) {
+        // If backend returns token in a different shape, inspect resp in console
+        console.warn("Login: no token returned from server", data);
+        toast.error("Login failed: no token returned", {
           position: "top-center",
-          autoClose: 2500,
-          hideProgressBar: false,
-          closeOnClick: false,
-          pauseOnHover: true,
-          draggable: true,
-          progress: undefined,
-          theme: "colored",
+          autoClose: 3000,
           transition: Bounce,
         });
+        setLoading(false);
+        return;
       }
-    } catch (e) {
-      console.log(e);
+
+      // Save token & role consistently for PrivateRoutes (role is checked in localStorage)
+      localStorage.setItem("token", token);
+
+      if (isAdminFlag) {
+        localStorage.setItem("role", "admin");
+        if (data.user)
+          localStorage.setItem("currentUser", JSON.stringify(data.user));
+        toast.success("Welcome Admin", {
+          position: "top-center",
+          autoClose: 1500,
+          transition: Bounce,
+        });
+        navigate("/admin/home");
+        setLoading(false);
+        return;
+      }
+
+      // If status is active -> user
+      if (status && String(status).toLowerCase() === "active") {
+        localStorage.setItem("role", "user");
+        if (data.userId) localStorage.setItem("uid", data.userId);
+        if (data.user)
+          localStorage.setItem("currentUser", JSON.stringify(data.user));
+        toast.success("Login successful", {
+          position: "top-center",
+          autoClose: 1500,
+          transition: Bounce,
+        });
+        navigate("/user/home");
+        setLoading(false);
+        return;
+      }
+
+      // If backend uses a different signal (like data.role)
+      if (data.role) {
+        localStorage.setItem("role", data.role);
+        if (data.user)
+          localStorage.setItem("currentUser", JSON.stringify(data.user));
+        toast.success("Login successful", {
+          position: "top-center",
+          autoClose: 1500,
+          transition: Bounce,
+        });
+        // navigate based on role
+        if (data.role === "admin") navigate("/admin/home");
+        else navigate("/user/home");
+        setLoading(false);
+        return;
+      }
+
+      // otherwise restricted
+      toast.error("Restricted!", {
+        position: "top-center",
+        autoClose: 2500,
+        transition: Bounce,
+      });
+    } catch (err) {
+      console.error("Login error:", err);
+      const message =
+        err?.response?.data?.message ||
+        err?.response?.data?.msg ||
+        err.message ||
+        "Login failed";
+      toast.error(message, {
+        position: "top-center",
+        autoClose: 3000,
+        transition: Bounce,
+      });
+    } finally {
+      setLoading(false);
     }
   };
+
   return (
     <>
       <section
-        // Ensuring correct positioning for the absolute overlay
         className="min-h-screen bg-cover bg-center flex items-center justify-center relative"
         style={{
           backgroundImage:
             "url('https://images.pexels.com/photos/6774432/pexels-photo-6774432.jpeg')",
         }}
       >
-        {/* Background Dimming Fix (using reliable rgba) */}
-        <div class="absolute inset-0 bg-[rgba(0,0,0,0.5)]"></div>
+        <div className="absolute inset-0 bg-[rgba(0,0,0,0.5)]" />
 
-        {/* Content Wrapper: Added z-20. **Removed py-8** to minimize unnecessary vertical padding. 
-                   Using only 'px-6' for horizontal padding. */}
-        <div class="relative z-20 flex flex-col items-center justify-center px-6 w-full max-w-md">
-          {/* 1. LOGO FIX: **CRITICAL: Changed to 'block'** to reset default display and
-                       ensure NO default margins or line-height push. */}
-
-          {/* 2. CARD FIX: **CRITICAL: Added 'mt-4'** (margin-top: 1rem) to create the small, controlled gap. */}
-          <div class="w-full bg-white rounded-2xl shadow-2xl overflow-hidden mt-2">
-            <a
-              href="#"
-              class="block text-3xl font-bold drop-shadow-lg text-white"
-            >
-              <img class="w-120 h-65" src="logo.png" alt="logo" />
-            </a>
-            <div class="p-4 space-y-4">
-              {/* <h1 class="text-2xl font-extrabold text-gray-800 text-center">Sign in to continue to your dashboard</h1> */}
-              <p class="text-sm text-gray-500 text-center">
+        <div className="relative z-20 flex flex-col items-center justify-center px-6 w-full max-w-md">
+          <div className="w-full bg-white rounded-2xl shadow-2xl overflow-hidden mt-2">
+            <div className="p-4 space-y-4">
+              <p className="text-sm text-gray-500 text-center">
                 Sign in to continue to your dashboard
               </p>
 
-              <form class="space-y-5">
+              <form className="space-y-5" onSubmit={verifyUser}>
                 <div>
                   <label
-                    for="email"
-                    class="block mb-2 text-sm font-medium text-gray-700"
+                    htmlFor="email"
+                    className="block mb-2 text-sm font-medium text-gray-700"
                   >
                     Email
                   </label>
@@ -91,14 +156,15 @@ function Login() {
                     id="email"
                     placeholder="name@company.com"
                     required
-                    class="w-full p-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 transition duration-200"
+                    className="w-full p-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 transition duration-200"
+                    aria-label="username"
                   />
                 </div>
 
                 <div>
                   <label
-                    for="password"
-                    class="block mb-2 text-sm font-medium text-gray-700"
+                    htmlFor="password"
+                    className="block mb-2 text-sm font-medium text-gray-700"
                   >
                     Password
                   </label>
@@ -110,34 +176,23 @@ function Login() {
                     id="password"
                     placeholder="••••••••"
                     required
-                    class="w-full p-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 transition duration-200"
+                    className="w-full p-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-purple-400 transition duration-200"
+                    aria-label="password"
                   />
                 </div>
 
-                {/* <div class="flex items-center justify-between">
-                                    <label class="flex items-center space-x-2 text-sm text-gray-500">
-                                        <input type="checkbox" class="w-4 h-4 rounded border-gray-300 focus:ring-purple-400" />
-                                        <span>Remember me</span>
-                                    </label>
-                                    <a href="#" class="text-sm text-purple-500 hover:underline">Forgot password?</a>
-                                </div> */}
-
                 <button
-                  type="button"
-                  onClick={() => verifyUser()}
-                  class="w-full bg-purple-500 hover:bg-purple-600 text-white py-3 rounded-xl font-semibold shadow-md transition duration-200"
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-purple-500 hover:bg-purple-600 text-white py-3 rounded-xl font-semibold shadow-md transition duration-200 disabled:opacity-60"
                 >
-                  Sign In
+                  {loading ? "Signing in..." : "Sign In"}
                 </button>
-
-                {/* <p class="text-center text-sm text-gray-500">
-                                    Don’t have an account yet?
-                                    <a href="#" class="text-purple-500 font-medium hover:underline">Sign up</a>
-                                </p> */}
               </form>
             </div>
           </div>
         </div>
+
         <ToastContainer
           position="top-right"
           autoClose={2500}
